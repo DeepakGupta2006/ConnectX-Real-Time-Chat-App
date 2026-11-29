@@ -21,6 +21,26 @@ async function addToConversation(io, conversationId, memberIds) {
   }
 }
 
+// Called by the REST API after members were added to / removed from a group.
+// - added members: their open sockets join the room and the group appears in their sidebar
+// - removed members: their sockets leave the room (so they can no longer send or receive)
+//   and the group disappears from their sidebar
+// - everyone else gets the fresh member list
+async function membersChanged(io, conversationId, { added = [], removed = [] }) {
+  if (!io) return;
+  for (const id of removed) {
+    io.in(`user:${id}`).socketsLeave(`conv:${conversationId}`);
+    io.to(`user:${id}`).emit('conversation:removed', { conversationId });
+  }
+  for (const id of added) io.in(`user:${id}`).socketsJoin(`conv:${conversationId}`);
+
+  const memberIds = await Conversation.getMemberIds(conversationId);
+  for (const id of memberIds) {
+    const conversation = await Conversation.getForUser(conversationId, id);
+    io.to(`user:${id}`).emit(added.includes(id) ? 'conversation:new' : 'conversation:updated', conversation);
+  }
+}
+
 function initSockets(io) {
   // Verify the JWT once, when the connection is opened.
   io.use((socket, next) => {
@@ -80,3 +100,4 @@ function initSockets(io) {
 
 module.exports = initSockets;
 module.exports.addToConversation = addToConversation;
+module.exports.membersChanged = membersChanged;

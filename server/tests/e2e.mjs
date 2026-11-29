@@ -130,6 +130,39 @@ assert.equal((await emit(sOut, 'message:send', { conversationId: gid, body: 'int
 const outsiderToken = (await reg('erin')).data.token;
 assert.equal((await j(`/api/conversations/${gid}/messages`, { token: outsiderToken })).status, 403); ok("non-member can't read history");
 
+// ---- group member management (add / remove / leave / admin hand-over)
+const F = await reg('fran'); const tf = F.data.token, idf = F.data.user.id;
+assert.equal((await j(`/api/conversations/${gid}/members`, { method: 'POST', token: outsiderToken, body: { userIds: [idf] } })).status, 404); ok("outsider can't add members");
+const sf = await connect(tf);
+const fNewP = once(sf, 'conversation:new', (c) => c.id === gid);
+const gUpdP = once(sc, 'conversation:updated', (c) => c.id === gid && c.members.length === 4);
+const addR = await j(`/api/conversations/${gid}/members`, { method: 'POST', token: ta, body: { userIds: [idf, idf, 999999] } });
+assert.equal(addR.status, 200); assert.deepEqual(addR.data.added, [idf]); assert.equal(addR.data.conversation.members.length, 4);
+assert.equal((await fNewP).name, 'Team'); assert.equal((await gUpdP).created_by, ida); ok('member added: new member sees the group, others see 4 members live');
+const fMsg = once(sc, 'message:new', (m) => m.body === 'hello from fran');
+assert.equal((await emit(sf, 'message:send', { conversationId: gid, body: 'hello from fran' })).ok, true);
+assert.equal((await fMsg).conversation_id, gid); ok('new member can chat right away');
+
+assert.equal((await j(`/api/conversations/${gid}/members/${idb}`, { method: 'DELETE', token: tc })).status, 403); ok("non-admin can't remove others");
+
+const fGone = once(sf, 'conversation:removed', (d) => d.conversationId === gid);
+const gUpd2 = once(sc, 'conversation:updated', (c) => c.id === gid && c.members.length === 3);
+const rmR = await j(`/api/conversations/${gid}/members/${idf}`, { method: 'DELETE', token: ta });
+assert.equal(rmR.status, 200); assert.equal(rmR.data.conversation.members.length, 3);
+await fGone; await gUpd2; ok('admin removed fran: her sidebar loses the group live, others update');
+assert.equal((await emit(sf, 'message:send', { conversationId: gid, body: 'still here?' })).ok, false); ok('removed member can no longer send');
+assert.equal((await j(`/api/conversations/${gid}/messages`, { token: tf })).status, 403); ok('removed member can no longer read');
+
+const gUpd3 = once(sc, 'conversation:updated', (c) => c.id === gid && c.members.length === 2);
+assert.equal((await j(`/api/conversations/${gid}/members/${idb}`, { method: 'DELETE', token: tb })).status, 200); await gUpd3; ok('member can leave on their own');
+
+const gUpd4 = once(sc, 'conversation:updated', (c) => c.id === gid && c.created_by === idc);
+assert.equal((await j(`/api/conversations/${gid}/members/${ida}`, { method: 'DELETE', token: ta })).status, 200);
+assert.equal((await gUpd4).members.length, 1); ok('admin left: admin role passes to the next member');
+
+assert.equal((await j(`/api/conversations/${gid}/members/${idc}`, { method: 'DELETE', token: tc })).status, 200);
+assert.equal((await j('/api/conversations', { token: tc })).data.conversations.some((c) => c.id === gid), false); ok('last member left: empty group is deleted');
+
 // ---- multi-tab presence + last seen
 const sb2 = await connect(tb);
 sb.disconnect(); await new Promise((r) => setTimeout(r, 400));

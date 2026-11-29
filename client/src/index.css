@@ -249,3 +249,11 @@ input:disabled { opacity: 0.6; }
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+
+/* ---- group info (members list, add / remove people) ---- */
+.head-action { margin-left: auto; white-space: nowrap; }
+.section-title { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+.member-list { max-height: 260px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.member-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px; }
+.tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.btn.danger-text { color: var(--danger); border-color: var(--danger); background: transparent; }

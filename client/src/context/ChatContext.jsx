@@ -8,7 +8,9 @@
 //            hasMore (by conv id), typing (by conv id), onlineIds (Set), totalUnread
 //   actions: selectConversation(id|null), loadOlder(id), sendMessage({body, attachment}),
 //            editMessage(id, body), deleteMessage(id), notifyTyping(), stopTyping(),
-//            startDirect(userId), createGroup(name, memberIds)
+//            startDirect(userId), createGroup(name, memberIds),
+//            addGroupMembers(conversationId, userIds), removeGroupMember(conversationId, userId)
+//            (removing yourself = leaving the group)
 //   helpers: isOnline(userId), lastSeenOf(userId, fallbackIso), enableNotifications(), notifPermission
 import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
@@ -72,6 +74,22 @@ export function ChatProvider({ children }) {
     setConversations(list);
   }, []);
 
+  // forget a conversation (I left it, or I was removed from it)
+  const dropConversation = useCallback((conversationId) => {
+    setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+    setMessages(({ [conversationId]: _gone, ...rest }) => rest);
+    setHasMore(({ [conversationId]: _gone, ...rest }) => rest);
+    loadedRef.current.delete(conversationId); // history is fetched again if I am re-added
+    setActiveId((cur) => (cur === conversationId ? null : cur));
+  }, []);
+
+  // replace a conversation with a fresher copy (new member list / admin), keeping my local unread count
+  const updateConversation = useCallback((conversation) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conversation.id ? { ...conversation, unread: c.unread } : c))
+    );
+  }, []);
+
   // ---- socket lifecycle ------------------------------------------------------
   useEffect(() => {
     if (!token || !userId) return undefined;
@@ -122,6 +140,10 @@ export function ChatProvider({ children }) {
         prev.some((c) => c.id === conversation.id) ? prev : [conversation, ...prev]
       );
     });
+
+    // ---- group members changed (someone added / removed / left / new admin)
+    socket.on('conversation:updated', updateConversation);
+    socket.on('conversation:removed', ({ conversationId }) => dropConversation(conversationId));
 
     // ---- messages
     socket.on('message:new', (msg) => {
@@ -221,7 +243,7 @@ export function ChatProvider({ children }) {
       setOnlineIds(new Set());
       setActiveId(null);
     };
-  }, [token, userId, refreshConversations, loadMessages]);
+  }, [token, userId, refreshConversations, loadMessages, updateConversation, dropConversation]);
 
   // when the tab becomes visible again, the open chat counts as read
   useEffect(() => {
@@ -325,6 +347,22 @@ export function ChatProvider({ children }) {
     [openConversation]
   );
 
+  const addGroupMembers = useCallback(
+    async (conversationId, userIds) => {
+      const { conversation } = await api.addGroupMembers(conversationId, userIds);
+      if (conversation) updateConversation(conversation);
+    },
+    [updateConversation]
+  );
+  const removeGroupMember = useCallback(
+    async (conversationId, memberId) => {
+      const { conversation } = await api.removeGroupMember(conversationId, memberId);
+      if (memberId === userId) dropConversation(conversationId); // I left
+      else if (conversation) updateConversation(conversation);
+    },
+    [userId, updateConversation, dropConversation]
+  );
+
   const enableNotifications = useCallback(async () => {
     if (typeof Notification === 'undefined') return;
     setNotifPermission(await Notification.requestPermission());
@@ -353,6 +391,8 @@ export function ChatProvider({ children }) {
     stopTyping,
     startDirect,
     createGroup,
+    addGroupMembers,
+    removeGroupMember,
     enableNotifications,
     isOnline,
     lastSeenOf,
