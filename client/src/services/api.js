@@ -46,6 +46,10 @@ export const api = {
   createDirect: (userId) => request('/api/conversations/direct', { method: 'POST', body: { userId } }),
   createGroup: (name, memberIds) =>
     request('/api/conversations/group', { method: 'POST', body: { name, memberIds } }),
+  addGroupMembers: (conversationId, userIds) =>
+    request(`/api/conversations/${conversationId}/members`, { method: 'POST', body: { userIds } }),
+  removeGroupMember: (conversationId, userId) =>
+    request(`/api/conversations/${conversationId}/members/${userId}`, { method: 'DELETE' }),
   getMessages: (conversationId, before) =>
     request(`/api/conversations/${conversationId}/messages?limit=30${before ? `&before=${before}` : ''}`),
 

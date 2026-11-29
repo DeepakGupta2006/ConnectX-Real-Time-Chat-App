@@ -33,6 +33,7 @@ function shape(row, members, viewerId) {
     name: row.is_group ? row.name : other?.username ?? 'Unknown',
     avatar_url: other?.avatar_url ?? null,
     other_user_id: other?.id ?? null,
+    created_by: row.created_by ?? null, // the group admin
     members,
     unread: row.unread ?? 0,
     last_message: row.lm_id
@@ -50,7 +51,7 @@ function shape(row, members, viewerId) {
 }
 
 const LIST_SQL = `
-  SELECT c.id, c.is_group, c.name, c.created_at,
+  SELECT c.id, c.is_group, c.name, c.created_by, c.created_at,
          lm.id AS lm_id, lm.body AS lm_body, lm.sender_id AS lm_sender_id,
          lm.deleted AS lm_deleted, lm.created_at AS lm_created_at,
          (SELECT file_name FROM attachments a WHERE a.message_id = lm.id LIMIT 1) AS lm_file,
@@ -165,4 +166,54 @@ exports.createGroup = async (name, creatorId, memberIds) => {
   } finally {
     client.release();
   }
+};
+
+// ---- group member management ---------------------------------------------------
+
+exports.getBasic = async (conversationId) => {
+  const { rows } = await db.query(
+    'SELECT id, is_group, name, created_by FROM conversations WHERE id = $1',
+    [conversationId]
+  );
+  return rows[0] || null;
+};
+
+// Adds the given users (ignores unknown ids and people already inside).
+// New members start with everything marked as read. Returns the ids really added.
+exports.addMembers = async (conversationId, userIds) => {
+  const { rows } = await db.query(
+    `INSERT INTO conversation_members (conversation_id, user_id, last_read_message_id)
+     SELECT $1, u.id, COALESCE((SELECT MAX(id) FROM messages WHERE conversation_id = $1), 0)
+       FROM users u
+      WHERE u.id = ANY($2::int[])
+     ON CONFLICT DO NOTHING
+     RETURNING user_id`,
+    [conversationId, userIds]
+  );
+  return rows.map((r) => r.user_id);
+};
+
+// Returns true when the user really was a member.
+exports.removeMember = async (conversationId, userId) => {
+  const { rowCount } = await db.query(
+    'DELETE FROM conversation_members WHERE conversation_id = $1 AND user_id = $2',
+    [conversationId, userId]
+  );
+  return rowCount > 0;
+};
+
+// When the admin leaves, the member who joined first becomes the new admin.
+// A group with nobody left is deleted. Returns the new admin id (or null).
+exports.reassignAdmin = async (conversationId) => {
+  const { rows } = await db.query(
+    `SELECT user_id FROM conversation_members
+      WHERE conversation_id = $1 ORDER BY joined_at, user_id LIMIT 1`,
+    [conversationId]
+  );
+  if (!rows[0]) {
+    await db.query('DELETE FROM conversations WHERE id = $1', [conversationId]);
+    return null;
+  }
+  await db.query('UPDATE conversations SET created_by = $2 WHERE id = $1', [conversationId, rows[0].user_id]);
+  return rows[0].user_id;
 };

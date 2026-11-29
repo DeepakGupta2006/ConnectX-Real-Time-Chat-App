@@ -6,6 +6,7 @@ import { formatDay, formatLastSeen, isSameDay } from '../utils/format';
 import Avatar from './Avatar';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
+import GroupInfoModal from './GroupInfoModal';
 
 export default function ChatWindow() {
   const { user } = useAuth();
@@ -18,6 +19,7 @@ export default function ChatWindow() {
   const stickToBottom = useRef(true);
   const heightBeforeOlder = useRef(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
 
   const list = (activeId != null && messages[activeId]) || [];
   const lastId = list.at(-1)?.id;
@@ -87,7 +89,13 @@ export default function ChatWindow() {
           <strong>{conv.name}</strong>
           <small className="muted">{subtitle}</small>
         </div>
+        {conv.is_group && (
+          <button className="btn small head-action" onClick={() => setShowInfo(true)} title="Members, add or remove people">
+            👥 Members
+          </button>
+        )}
       </header>
+      {showInfo && conv.is_group && <GroupInfoModal conversation={conv} onClose={() => setShowInfo(false)} />}
 
       <div className="messages" ref={scrollRef} onScroll={onScroll}>
         {hasMore[activeId] && (
