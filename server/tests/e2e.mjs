@@ -1,0 +1,142 @@
+// Owner: Member 2 (Backend Developer) - end-to-end API + Socket.IO test (auth, chat, groups, files, presence, security rules)
+import { io } from 'socket.io-client';
+import assert from 'node:assert/strict';
+
+// Run the server first (npm run dev), then: npm test --prefix server
+const API = process.env.API_URL || 'http://localhost:5000';
+const sfx = Date.now().toString().slice(-6);
+const j = async (path, { method = 'GET', body, token } = {}) => {
+  const r = await fetch(API + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: r.status, data: await r.json() };
+};
+const connect = (token) =>
+  new Promise((res, rej) => {
+    const s = io(API, { auth: { token }, transports: ['websocket'] });
+    s.on('presence:list', (l) => { s.__list = l; });
+    s.on('connect', () => res(s));
+    s.on('connect_error', rej);
+  });
+const once = (s, ev, pred = () => true, ms = 3000) =>
+  new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('timeout waiting ' + ev)), ms);
+    const h = (d) => { if (pred(d)) { clearTimeout(t); s.off(ev, h); res(d); } };
+    s.on(ev, h);
+  });
+const emit = (s, ev, p) => new Promise((res) => s.emit(ev, p, res));
+const ok = (m) => console.log('  ✓', m);
+
+// ---- auth
+const reg = async (n) => (await j('/api/auth/register', { method: 'POST', body: { username: n + sfx, email: `${n}${sfx}@x.com`, password: 'password123' } }));
+const A = await reg('alice'), B = await reg('bob'), C = await reg('carol');
+assert.equal(A.status, 201); ok('register');
+assert.equal((await reg('alice')).status, 409); ok('duplicate rejected');
+assert.equal((await j('/api/auth/register', { method: 'POST', body: { username: 'x', email: 'bad', password: '1' } })).status, 400); ok('validation');
+const login = await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'password123' } });
+assert.equal(login.status, 200); assert.ok(!('password_hash' in login.data.user)); ok('login, no hash leaked');
+assert.equal((await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'nope' } })).status, 401); ok('bad password 401');
+assert.equal((await j('/api/users/me')).status, 401); ok('protected route 401');
+const ta = A.data.token, tb = B.data.token, tc = C.data.token;
+const ida = A.data.user.id, idb = B.data.user.id, idc = C.data.user.id;
+
+const s = await j(`/api/users?q=bob${sfx}`, { token: ta });
+assert.equal(s.data.users.length, 1); ok('user search');
+const up = await j('/api/users/me', { method: 'PUT', token: ta, body: { avatar_url: 'javascript:alert(1)' } });
+assert.equal(up.status, 400); ok('bad avatar rejected');
+
+// ---- socket auth
+await assert.rejects(connect('garbage')); ok('socket rejects bad token');
+
+// ---- DM, delivery while offline, presence
+const sa = await connect(ta);
+const dm = await j('/api/conversations/direct', { method: 'POST', token: ta, body: { userId: idb } });
+assert.equal(dm.status, 201); const cid = dm.data.conversation.id;
+const dm2 = await j('/api/conversations/direct', { method: 'POST', token: ta, body: { userId: idb } });
+assert.equal(dm2.data.conversation.id, cid); ok('DM reused, not duplicated');
+
+const r1 = await emit(sa, 'message:send', { conversationId: cid, body: 'hello bob (offline)' });
+assert.equal(r1.ok, true); assert.equal(r1.message.status, 'sent'); ok('send to offline user -> status sent');
+
+// bob comes online: gets presence list, sees alice, ticks become delivered
+const stP = once(sa, 'message:status', (d) => d.conversationId === cid);
+const presP = once(sa, 'presence:update', (d) => d.userId === idb && d.online);
+const sb = await connect(tb);
+const st = await stP; assert.equal(st.statuses[0].status, 'delivered'); ok('offline msg marked delivered on connect');
+await presP; ok('presence:update online broadcast');
+await new Promise((r) => setTimeout(r, 300)); assert.ok(sb.__list.includes(ida)); ok('presence:list contains alice');
+
+const convs = await j('/api/conversations', { token: tb });
+assert.equal(convs.data.conversations[0].unread, 1);
+assert.equal(convs.data.conversations[0].name, 'alice' + sfx); ok('bob sees unread=1 and DM named after alice');
+
+// typing + live message + read receipts
+const typP = once(sb, 'typing'); sa.emit('typing', { conversationId: cid, isTyping: true });
+assert.equal((await typP).isTyping, true); ok('typing indicator');
+const newP = once(sb, 'message:new');
+const r2 = await emit(sa, 'message:send', { conversationId: cid, body: 'hello bob (online)' });
+assert.equal(r2.message.status, 'delivered'); assert.equal((await newP).body, 'hello bob (online)'); ok('live message, status delivered');
+const readP = once(sa, 'message:status', (d) => d.statuses.some((x) => x.status === 'read'));
+await emit(sb, 'conversation:read', { conversationId: cid });
+await readP; ok('sender gets read receipt');
+assert.equal((await j('/api/conversations', { token: tb })).data.conversations[0].unread, 0); ok('unread reset to 0');
+
+// edit / delete rules
+const updP = once(sa, 'message:updated');
+assert.equal((await emit(sb, 'message:edit', { id: r1.message.id, body: 'hax' })).ok, false); ok("can't edit others' messages");
+await emit(sa, 'message:edit', { id: r1.message.id, body: 'hello bob (edited)' });
+const upd = await updP; assert.ok(upd.edited_at); ok('edit broadcast');
+await emit(sa, 'message:delete', { id: r2.message.id });
+const hist = await j(`/api/conversations/${cid}/messages`, { token: tb });
+const del = hist.data.messages.find((m) => m.id === r2.message.id);
+assert.equal(del.deleted, true); assert.equal(del.body, null); ok('soft delete hides body');
+
+// attachment validation + real upload
+assert.equal((await emit(sa, 'message:send', { conversationId: cid, attachment: { file_url: 'javascript:alert(1)' } })).ok, false); ok('malicious attachment url rejected');
+const fd = new FormData(); fd.append('file', new Blob(['hello file']), 'note.txt');
+const upl = await fetch(API + '/api/upload', { method: 'POST', headers: { Authorization: `Bearer ${ta}` }, body: fd });
+assert.equal(upl.status, 201); const file = await upl.json();
+const fd2 = new FormData(); fd2.append('file', new Blob(['<script>']), 'evil.html');
+assert.equal((await fetch(API + '/api/upload', { method: 'POST', headers: { Authorization: `Bearer ${ta}` }, body: fd2 })).status, 400); ok('html upload blocked');
+const rf = await emit(sa, 'message:send', { conversationId: cid, attachment: file });
+assert.equal(rf.ok, true);
+const dl = await fetch(API + file.file_url); assert.equal(await dl.text(), 'hello file'); ok('upload -> send -> download');
+
+// pagination
+let limited = 0;
+for (let i = 0; i < 40; i++) { const r = await emit(sa, 'message:send', { conversationId: cid, body: 'spam' + i }); if (!r.ok && r.error === 'Slow down a little') limited++; }
+assert.ok(limited > 0); ok('rate limiter kicks in on spam (' + limited + ' blocked)');
+for (let k = 0; k < 3; k++) { const x = await connect(ta); for (let i = 0; i < 12; i++) await emit(x, 'message:send', { conversationId: cid, body: 'm' + k + '-' + i }); x.disconnect(); }
+const p1 = (await j(`/api/conversations/${cid}/messages?limit=30`, { token: tb })).data;
+assert.equal(p1.messages.length, 30); assert.equal(p1.hasMore, true);
+const p2 = (await j(`/api/conversations/${cid}/messages?limit=30&before=${p1.messages[0].id}`, { token: tb })).data;
+assert.ok(p2.messages.length > 0 && p2.messages.at(-1).id < p1.messages[0].id); ok('cursor pagination');
+
+// ---- group + access control
+const sc = await connect(tc);
+const grpP = once(sc, 'conversation:new');
+const g = await j('/api/conversations/group', { method: 'POST', token: ta, body: { name: 'Team', memberIds: [idb, idc] } });
+assert.equal(g.status, 201);
+assert.equal((await grpP).name, 'Team'); ok('group created, carol sidebar updated live');
+const gid = g.data.conversation.id;
+const gm = once(sc, 'message:new');
+const sa2 = await connect(ta); await emit(sa2, 'message:send', { conversationId: gid, body: 'hi team' });
+assert.equal((await gm).body, 'hi team'); ok('group message reaches members');
+
+const sOut = await connect((await reg('dave')).data.token);
+assert.equal((await emit(sOut, 'message:send', { conversationId: gid, body: 'intrude' })).ok, false); ok("non-member can't send");
+const outsiderToken = (await reg('erin')).data.token;
+assert.equal((await j(`/api/conversations/${gid}/messages`, { token: outsiderToken })).status, 403); ok("non-member can't read history");
+
+// ---- multi-tab presence + last seen
+const sb2 = await connect(tb);
+sb.disconnect(); await new Promise((r) => setTimeout(r, 400));
+assert.ok((await j('/api/users?q=bob' + sfx, { token: ta })).data.users.length === 1);
+const offP = once(sa, 'presence:update', (d) => d.userId === idb && !d.online);
+sb2.disconnect();
+assert.ok((await offP).last_seen); ok('offline only after last tab closes, last_seen set');
+
+console.log('\nALL BACKEND CHECKS PASSED');
+process.exit(0);
