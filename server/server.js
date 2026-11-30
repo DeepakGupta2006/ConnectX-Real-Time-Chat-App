@@ -21,6 +21,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: CLIENT_URL, credentials: true } });
 app.set('io', io);
+app.set('trust proxy', 1);
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: CLIENT_URL, credentials: true }));
