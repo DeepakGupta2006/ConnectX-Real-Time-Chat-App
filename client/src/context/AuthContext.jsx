@@ -21,7 +21,7 @@ export function AuthProvider({ children }) {
     setUser(u);
   }, []);
 
-  // on first load: if a token is saved, check it is still valid and fetch the profile
+  
   useEffect(() => {
     if (!getToken()) return undefined;
     let cancelled = false;
