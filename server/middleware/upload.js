@@ -1,11 +1,9 @@
 // Owner: Member 2 (Backend Developer)
-// File uploads (multer). Files are stored in server/uploads and served at /uploads/<name>.
-// NOTE: free hosts wipe local disks on redeploy - swap this for S3/Cloudinary in production.
+// File uploads (multer). The file is kept in memory just long enough for uploadController to save
+// it in the database (table `files`). That way photos and attachments survive host restarts.
+// They are served back at /uploads/<name> (see routes/fileRoutes.js).
 const multer = require('multer');
 const path = require('path');
-const crypto = require('crypto');
-
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
 
 // Only these extensions are accepted (blocks .html/.svg/.js that could run scripts).
 const ALLOWED = new Set([
@@ -15,16 +13,8 @@ const ALLOWED = new Set([
   '.zip',
 ]);
 
-const storage = multer.diskStorage({
-  destination: UPLOAD_DIR,
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${crypto.randomBytes(16).toString('hex')}${ext}`);
-  },
-});
-
-module.exports = multer({
-  storage,
+const upload = multer({
+  storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 1 }, // 10 MB
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
@@ -33,4 +23,4 @@ module.exports = multer({
   },
 });
 
-module.exports.UPLOAD_DIR = UPLOAD_DIR;
+module.exports = upload;

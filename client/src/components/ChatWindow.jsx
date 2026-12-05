@@ -1,5 +1,5 @@
 // Owner: Member 1 (Frontend Developer)  -  feature/chat-ui
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../hooks/useChat';
 import { formatDay, formatLastSeen, isSameDay } from '../utils/format';
@@ -12,7 +12,7 @@ export default function ChatWindow() {
   const { user } = useAuth();
   const {
     activeId, activeConversation: conv, messages, hasMore, typing,
-    selectConversation, loadOlder, editMessage, deleteMessage, isOnline, lastSeenOf,
+    selectConversation, loadOlder, editMessage, deleteMessage, reactToMessage, isOnline, lastSeenOf,
   } = useChat();
 
   const scrollRef = useRef(null);
@@ -20,6 +20,18 @@ export default function ChatWindow() {
   const heightBeforeOlder = useRef(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [replyTo, setReplyTo] = useState(null); // the message being answered (shown above the composer)
+
+  useEffect(() => setReplyTo(null), [activeId]); // a different chat was opened
+
+  // scroll to the original message when its quote is clicked, and flash it
+  const jumpTo = (id) => {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1400);
+  };
 
   const list = (activeId != null && messages[activeId]) || [];
   const lastId = list.at(-1)?.id;
@@ -112,15 +124,19 @@ export default function ChatWindow() {
             <MessageBubble
               msg={m}
               mine={m.sender_id === user.id}
+              myId={user.id}
               showSender={conv.is_group && list[i - 1]?.sender_id !== m.sender_id}
               onEdit={editMessage}
               onDelete={deleteMessage}
+              onReply={setReplyTo}
+              onReact={reactToMessage}
+              onJump={jumpTo}
             />
           </Fragment>
         ))}
       </div>
 
-      <MessageInput conversationId={activeId} />
+      <MessageInput conversationId={activeId} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} />
     </main>
   );
 }

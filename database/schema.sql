@@ -58,3 +58,30 @@ CREATE TABLE IF NOT EXISTS message_status (
   updated_at TIMESTAMPTZ DEFAULT now(),
   PRIMARY KEY (message_id, user_id)
 );
+
+-- ---------------------------------------------------------------------------
+-- v2 additions (safe to run on an existing database)
+-- ---------------------------------------------------------------------------
+
+-- Uploaded files (profile photos, images, documents) live in the database, so they survive
+-- when a free host restarts and wipes its disk. Served by the API at /uploads/<name>.
+CREATE TABLE IF NOT EXISTS files (
+  name        TEXT PRIMARY KEY,                 -- random file name, e.g. 3f9a...c1.png
+  mime_type   TEXT NOT NULL,
+  size_bytes  INT  NOT NULL,
+  data        BYTEA NOT NULL,
+  uploaded_by INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ DEFAULT now()
+);
+
+-- Reply to a message (the quoted message). If the original is ever hard-deleted the link is cleared.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id INT REFERENCES messages(id) ON DELETE SET NULL;
+
+-- Emoji reactions: one reaction per person per message (like WhatsApp); tapping another emoji replaces it.
+CREATE TABLE IF NOT EXISTS message_reactions (
+  message_id INT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id    INT NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+  emoji      VARCHAR(16) NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (message_id, user_id)
+);

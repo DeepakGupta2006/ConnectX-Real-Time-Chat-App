@@ -5,6 +5,8 @@ const Message = require('../models/messageModel');
 const presence = require('./presence');
 
 const MAX_BODY = 5000;
+// the reactions people can pick (like WhatsApp's quick reactions)
+const REACTIONS = new Set(['👍', '❤️', '😂', '😮', '😢', '🙏']);
 const FILE_URL_RE = /^\/uploads\/[\w.-]+$/; // only files WE stored - blocks javascript: links etc.
 
 // very small per-socket rate limit: 20 events / 10 seconds
@@ -42,7 +44,7 @@ module.exports = function registerMessageHandlers(io, socket) {
   // ---- send ---------------------------------------------------------------
   socket.on(
     'message:send',
-    handle(async ({ conversationId, body, attachment }, reply) => {
+    handle(async ({ conversationId, body, attachment, replyToId }, reply) => {
       conversationId = Number(conversationId);
       if (!inRoom(conversationId)) return reply({ ok: false, error: 'Not a member of this chat' });
 
@@ -60,7 +62,21 @@ module.exports = function registerMessageHandlers(io, socket) {
       }
       if (!text && !file) return reply({ ok: false, error: 'Message is empty' });
 
-      let message = await Message.create({ conversationId, senderId: userId, body: text, attachment: file });
+      // replying: the quoted message must be in this same chat
+      let replyTo = null;
+      if (replyToId != null) {
+        replyTo = Number(replyToId);
+        if (!Number.isInteger(replyTo) || !(await Message.belongsTo(replyTo, conversationId)))
+          return reply({ ok: false, error: 'You can only reply to a message in this chat' });
+      }
+
+      let message = await Message.create({
+        conversationId,
+        senderId: userId,
+        body: text,
+        attachment: file,
+        replyToId: replyTo,
+      });
 
       // members who are online right now have "received" it
       const memberIds = await Conversation.getMemberIds(conversationId);
@@ -94,6 +110,26 @@ module.exports = function registerMessageHandlers(io, socket) {
       const message = await Message.softDelete(Number(id), userId);
       if (!message) return reply({ ok: false, error: 'You cannot delete this message' });
       io.to(`conv:${message.conversation_id}`).emit('message:updated', message);
+      reply({ ok: true });
+    })
+  );
+
+  // ---- reactions (emoji = null removes my reaction) -------------------------
+  socket.on(
+    'message:react',
+    handle(async ({ id, emoji }, reply) => {
+      id = Number(id);
+      if (emoji != null && !REACTIONS.has(emoji)) return reply({ ok: false, error: 'Unknown reaction' });
+      const conversationId = await Message.conversationOf(id);
+      if (conversationId == null || !inRoom(conversationId))
+        return reply({ ok: false, error: 'Message not found' });
+      const result = await Message.setReaction(id, userId, emoji || null);
+      if (!result) return reply({ ok: false, error: 'You cannot react to this message' });
+      io.to(`conv:${conversationId}`).emit('message:reaction', {
+        conversationId,
+        messageId: id,
+        reactions: result.reactions,
+      });
       reply({ ok: true });
     })
   );

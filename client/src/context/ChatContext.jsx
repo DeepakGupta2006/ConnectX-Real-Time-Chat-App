@@ -6,8 +6,9 @@
 // useChat() gives you:
 //   state:   connected, conversations, activeId, activeConversation, messages (by conv id),
 //            hasMore (by conv id), typing (by conv id), onlineIds (Set), totalUnread
-//   actions: selectConversation(id|null), loadOlder(id), sendMessage({body, attachment}),
-//            editMessage(id, body), deleteMessage(id), notifyTyping(), stopTyping(),
+//   actions: selectConversation(id|null), loadOlder(id), sendMessage({body, attachment, replyToId}),
+//            editMessage(id, body), deleteMessage(id), reactToMessage(id, emoji|null),
+//            notifyTyping(), stopTyping(),
 //            startDirect(userId), createGroup(name, memberIds),
 //            addGroupMembers(conversationId, userIds), removeGroupMember(conversationId, userId)
 //            (removing yourself = leaving the group)
@@ -191,6 +192,18 @@ export function ChatProvider({ children }) {
       );
     });
 
+    // someone reacted to a message (or removed their reaction)
+    socket.on('message:reaction', ({ conversationId, messageId, reactions }) => {
+      setMessages((prev) =>
+        prev[conversationId]
+          ? {
+              ...prev,
+              [conversationId]: prev[conversationId].map((m) => (m.id === messageId ? { ...m, reactions } : m)),
+            }
+          : prev
+      );
+    });
+
     // delivery ticks: sent -> delivered -> read
     socket.on('message:status', ({ conversationId, statuses }) => {
       const byId = new Map(statuses.map((s) => [s.id, s.status]));
@@ -299,12 +312,13 @@ export function ChatProvider({ children }) {
   );
 
   const sendMessage = useCallback(
-    ({ body, attachment }) =>
-      emitWithAck('message:send', { conversationId: activeRef.current, body, attachment }),
+    ({ body, attachment, replyToId }) =>
+      emitWithAck('message:send', { conversationId: activeRef.current, body, attachment, replyToId }),
     []
   );
   const editMessage = useCallback((id, body) => emitWithAck('message:edit', { id, body }), []);
   const deleteMessage = useCallback((id) => emitWithAck('message:delete', { id }), []);
+  const reactToMessage = useCallback((id, emoji) => emitWithAck('message:react', { id, emoji }), []);
 
   // Call on every keystroke: sends "typing" once, then "stopped" after 2s of silence.
   const stopTyping = useCallback(() => {
@@ -387,6 +401,7 @@ export function ChatProvider({ children }) {
     sendMessage,
     editMessage,
     deleteMessage,
+    reactToMessage,
     notifyTyping,
     stopTyping,
     startDirect,

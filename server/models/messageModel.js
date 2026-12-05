@@ -7,8 +7,12 @@ const db = require('../config/db');
 //   'sent'      -> saved on the server only
 const SELECT_MESSAGE = `
   SELECT m.id, m.conversation_id, m.sender_id, u.username AS sender_name,
-         m.body, m.deleted, m.edited_at, m.created_at,
+         m.body, m.deleted, m.edited_at, m.created_at, m.reply_to_id,
          a.file_url, a.file_name, a.mime_type, a.size_bytes,
+         rm.body AS reply_body, rm.deleted AS reply_deleted, ru.username AS reply_sender,
+         ra.file_name AS reply_file_name,
+         COALESCE((SELECT json_agg(json_build_object('user_id', r.user_id, 'emoji', r.emoji) ORDER BY r.created_at)
+                     FROM message_reactions r WHERE r.message_id = m.id), '[]'::json) AS reactions,
          (SELECT COUNT(*) FROM conversation_members cm
            WHERE cm.conversation_id = m.conversation_id AND cm.user_id <> m.sender_id)::int AS recipients,
          (SELECT COUNT(*) FROM message_status ms WHERE ms.message_id = m.id)::int AS delivered_count,
@@ -16,7 +20,10 @@ const SELECT_MESSAGE = `
            WHERE ms.message_id = m.id AND ms.status = 'read')::int AS read_count
     FROM messages m
     JOIN users u ON u.id = m.sender_id
-    LEFT JOIN attachments a ON a.message_id = m.id`;
+    LEFT JOIN attachments a ON a.message_id = m.id
+    LEFT JOIN messages rm ON rm.id = m.reply_to_id
+    LEFT JOIN users ru ON ru.id = rm.sender_id
+    LEFT JOIN attachments ra ON ra.message_id = rm.id`;
 
 function statusOf(r) {
   if (r.recipients > 0 && r.read_count >= r.recipients) return 'read';
@@ -39,6 +46,18 @@ function shape(r) {
         ? { file_url: r.file_url, file_name: r.file_name, mime_type: r.mime_type, size_bytes: r.size_bytes }
         : null,
     status: statusOf(r),
+    // the message this one answers (shown as a quote above the text)
+    reply: r.reply_to_id
+      ? {
+          id: r.reply_to_id,
+          sender_name: r.reply_sender,
+          body: r.reply_deleted ? null : r.reply_body,
+          deleted: !!r.reply_deleted,
+          attachment_name: r.reply_deleted ? null : r.reply_file_name,
+        }
+      : null,
+    // [{ user_id, emoji }] - one per person
+    reactions: r.deleted ? [] : r.reactions,
   };
 }
 
@@ -61,14 +80,14 @@ exports.listByConversation = async (conversationId, before, limit = 30) => {
   return { messages: page, hasMore };
 };
 
-exports.create = async ({ conversationId, senderId, body, attachment }) => {
+exports.create = async ({ conversationId, senderId, body, attachment, replyToId }) => {
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
     const m = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, body)
-       VALUES ($1, $2, $3) RETURNING id`,
-      [conversationId, senderId, body || null]
+      `INSERT INTO messages (conversation_id, sender_id, body, reply_to_id)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [conversationId, senderId, body || null, replyToId || null]
     );
     const id = m.rows[0].id;
     if (attachment) {
@@ -177,4 +196,37 @@ exports.markConversationRead = async (conversationId, userId) => {
     [conversationId, userId]
   );
   return rows.map((r) => r.message_id);
+};
+
+// Is this message part of that conversation? (a reply may only quote a message from the same chat)
+exports.belongsTo = async (messageId, conversationId) => {
+  const { rows } = await db.query('SELECT 1 FROM messages WHERE id = $1 AND conversation_id = $2', [
+    messageId,
+    conversationId,
+  ]);
+  return rows.length > 0;
+};
+
+// One reaction per person per message: a new emoji replaces the old one, emoji = null removes it.
+// Returns the message's fresh reaction list, or null if the message does not exist / was deleted.
+exports.setReaction = async (messageId, userId, emoji) => {
+  const found = await db.query('SELECT conversation_id FROM messages WHERE id = $1 AND NOT deleted', [messageId]);
+  if (!found.rows[0]) return null;
+  if (emoji) {
+    await db.query(
+      `INSERT INTO message_reactions (message_id, user_id, emoji) VALUES ($1, $2, $3)
+       ON CONFLICT (message_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji, created_at = now()`,
+      [messageId, userId, emoji]
+    );
+  } else {
+    await db.query('DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2', [messageId, userId]);
+  }
+  const msg = await exports.getById(messageId);
+  return { conversation_id: msg.conversation_id, reactions: msg.reactions };
+};
+
+// Used to check a reaction target before touching it.
+exports.conversationOf = async (messageId) => {
+  const { rows } = await db.query('SELECT conversation_id FROM messages WHERE id = $1', [messageId]);
+  return rows[0]?.conversation_id ?? null;
 };

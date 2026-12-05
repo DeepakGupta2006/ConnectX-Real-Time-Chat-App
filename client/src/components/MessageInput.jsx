@@ -10,7 +10,7 @@ const EMOJIS = [
   '👋', '👀', '🔥', '✨', '🎉', '💯', '❤️', '💔', '☕', '🍕', '🚀', '✅',
 ];
 
-export default function MessageInput({ conversationId }) {
+export default function MessageInput({ conversationId, replyTo, onCancelReply }) {
   const { sendMessage, notifyTyping, stopTyping } = useChat();
   const [text, setText] = useState('');
   const [file, setFile] = useState(null); // uploaded attachment waiting to be sent
@@ -29,6 +29,11 @@ export default function MessageInput({ conversationId }) {
     setEmojiOpen(false);
     taRef.current?.focus();
   }, [conversationId]);
+
+  // start typing right away when a reply is chosen
+  useEffect(() => {
+    if (replyTo) taRef.current?.focus();
+  }, [replyTo]);
 
   // auto-grow the textarea
   useEffect(() => {
@@ -57,10 +62,12 @@ export default function MessageInput({ conversationId }) {
     e?.preventDefault();
     const body = text.trim();
     if ((!body && !file) || sending || uploading) return;
+    setEmojiOpen(false); // the emoji picker closes when a message is sent
     setSending(true);
     setError('');
     try {
-      await sendMessage({ body, attachment: file });
+      await sendMessage({ body, attachment: file, replyToId: replyTo?.id });
+      onCancelReply?.();
       setText('');
       setFile(null);
       stopTyping();
@@ -73,6 +80,7 @@ export default function MessageInput({ conversationId }) {
   };
 
   const onKeyDown = (e) => {
+    if (e.key === 'Escape' && replyTo) onCancelReply?.();
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -87,6 +95,15 @@ export default function MessageInput({ conversationId }) {
   return (
     <form className="composer" onSubmit={submit}>
       {error && <div className="composer-error" role="alert">{error}</div>}
+      {replyTo && (
+        <div className="reply-bar">
+          <div className="reply-bar-text">
+            <strong>Replying to {replyTo.sender_name}</strong>
+            <span>{replyTo.body || `📎 ${replyTo.attachment?.file_name || 'Attachment'}`}</span>
+          </div>
+          <button type="button" onClick={onCancelReply} aria-label="Cancel reply">×</button>
+        </div>
+      )}
       {(file || uploading) && (
         <div className="file-chip">
           {uploading ? 'Uploading…' : <>📎 {file.file_name} <small>({formatSize(file.size_bytes)})</small></>}
