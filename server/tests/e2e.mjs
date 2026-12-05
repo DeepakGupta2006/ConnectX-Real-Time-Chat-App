@@ -163,6 +163,56 @@ assert.equal((await gUpd4).members.length, 1); ok('admin left: admin role passes
 assert.equal((await j(`/api/conversations/${gid}/members/${idc}`, { method: 'DELETE', token: tc })).status, 200);
 assert.equal((await j('/api/conversations', { token: tc })).data.conversations.some((c) => c.id === gid), false); ok('last member left: empty group is deleted');
 
+// ---- v2: files live in the database (profile photos survive restarts)
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const fdp = new FormData(); fdp.append('file', new Blob([PNG], { type: 'image/png' }), 'me.png');
+const pu = await fetch(API + '/api/upload', { method: 'POST', headers: { Authorization: `Bearer ${ta}` }, body: fdp });
+assert.equal(pu.status, 201); const png = await pu.json();
+const pg = await fetch(API + png.file_url);
+assert.equal(pg.status, 200); assert.equal(pg.headers.get('content-type'), 'image/png');
+assert.equal(pg.headers.get('x-content-type-options'), 'nosniff'); assert.ok(pg.headers.get('cache-control').includes('immutable'));
+assert.deepEqual(Buffer.from(await pg.arrayBuffer()), PNG); ok('image stored in database and served with the right headers');
+assert.equal((await fetch(API + '/uploads/doesnotexist.png')).status, 404); ok('missing file -> 404');
+const txt = await fetch(API + file.file_url); assert.equal(txt.headers.get('content-disposition'), 'attachment'); ok('documents download instead of opening');
+const av = await j('/api/users/me', { method: 'PUT', token: ta, body: { avatar_url: png.file_url } });
+assert.equal(av.status, 200); assert.equal((await j('/api/users/me', { token: ta })).data.user.avatar_url, png.file_url); ok('profile photo saved and returned');
+
+// ---- v2: reply to a message
+const ra = await connect(ta), rb = await connect(tb);
+const orig = (await emit(ra, 'message:send', { conversationId: cid, body: 'original question' })).message;
+const repP = once(ra, 'message:new', (m) => m.reply?.id === orig.id);
+const rep = await emit(rb, 'message:send', { conversationId: cid, body: 'my answer', replyToId: orig.id });
+assert.equal(rep.ok, true); assert.equal(rep.message.reply.id, orig.id);
+assert.equal(rep.message.reply.body, 'original question'); assert.equal(rep.message.reply.sender_name, 'alice' + sfx);
+await repP; ok('reply is delivered live with the quoted message');
+assert.equal((await emit(rb, 'message:send', { conversationId: cid, body: 'x', replyToId: 99999999 })).ok, false); ok('reply to a missing message rejected');
+const dm3 = (await j('/api/conversations/direct', { method: 'POST', token: ta, body: { userId: idc } })).data.conversation.id;
+const foreign = (await emit(ra, 'message:send', { conversationId: dm3, body: 'private to carol' })).message;
+assert.equal((await emit(rb, 'message:send', { conversationId: cid, body: 'x', replyToId: foreign.id })).ok, false); ok('cannot reply to a message from a different chat');
+const histR = (await j(`/api/conversations/${cid}/messages?limit=100`, { token: ta })).data.messages;
+assert.equal(histR.find((m) => m.id === rep.message.id).reply.body, 'original question'); ok('reply quote is part of the history');
+
+// ---- v2: reactions
+const reactP = once(ra, 'message:reaction', (d) => d.messageId === rep.message.id && d.reactions.length === 1);
+assert.equal((await emit(rb, 'message:react', { id: rep.message.id, emoji: '👍' })).ok, true);
+const r1d = await reactP; assert.deepEqual(r1d.reactions, [{ user_id: idb, emoji: '👍' }]); ok('reaction broadcast live');
+await emit(rb, 'message:react', { id: rep.message.id, emoji: '❤️' });
+let rh = (await j(`/api/conversations/${cid}/messages?limit=100`, { token: ta })).data.messages.find((m) => m.id === rep.message.id);
+assert.deepEqual(rh.reactions, [{ user_id: idb, emoji: '❤️' }]); ok('a new reaction replaces my old one');
+await emit(ra, 'message:react', { id: rep.message.id, emoji: '😂' });
+rh = (await j(`/api/conversations/${cid}/messages?limit=100`, { token: ta })).data.messages.find((m) => m.id === rep.message.id);
+assert.equal(rh.reactions.length, 2); ok('two people can react to the same message');
+assert.equal((await emit(ra, 'message:react', { id: rep.message.id, emoji: '💩' })).ok, false); ok('unknown emoji rejected');
+assert.equal((await emit(sc, 'message:react', { id: rep.message.id, emoji: '👍' })).ok, false); ok('non-member cannot react');
+await emit(ra, 'message:react', { id: rep.message.id, emoji: null });
+rh = (await j(`/api/conversations/${cid}/messages?limit=100`, { token: tb })).data.messages.find((m) => m.id === rep.message.id);
+assert.equal(rh.reactions.length, 1); ok('reaction can be removed');
+await emit(ra, 'message:delete', { id: orig.id });
+const afterDel = (await j(`/api/conversations/${cid}/messages?limit=100`, { token: tb })).data.messages.find((m) => m.id === rep.message.id);
+assert.equal(afterDel.reply.deleted, true); assert.equal(afterDel.reply.body, null); ok('quote of a deleted message hides its text');
+assert.equal((await emit(rb, 'message:react', { id: orig.id, emoji: '👍' })).ok, false); ok('cannot react to a deleted message');
+ra.disconnect(); rb.disconnect();
+
 // ---- multi-tab presence + last seen
 const sb2 = await connect(tb);
 sb.disconnect(); await new Promise((r) => setTimeout(r, 400));

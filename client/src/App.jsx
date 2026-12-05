@@ -1,4 +1,5 @@
 // Owner: Member 1 (Frontend Developer)
+import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext'; // Member 4
@@ -6,26 +7,49 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Chat from './pages/Chat';
 
-function Splash() {
+function Splash({ unreachable, onRetry }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <div className="splash">
-      <div className="logo-badge">X</div>
+      <div className="splash-box">
+        <div className="logo-badge">X</div>
+        {unreachable ? (
+          <>
+            <p className="muted">Can't reach the server right now. You are still signed in.</p>
+            <button className="btn primary" onClick={onRetry}>Try again</button>
+          </>
+        ) : (
+          slow && <p className="muted">Waking up the server… this can take up to a minute.</p>
+        )}
+      </div>
     </div>
   );
+}
+
+// While the saved login is being checked we show the splash screen - never the login page,
+// so a slow or sleeping server does not look like a logout.
+function useGate() {
+  const { user, loading, unreachable, retry } = useAuth();
+  const splash = loading ? <Splash /> : unreachable ? <Splash unreachable onRetry={retry} /> : null;
+  return { user, splash };
 }
 
 // Only logged-in users get in. ChatProvider (socket + chat state) lives only here,
 // so the socket opens on login and closes on logout.
 function Protected({ children }) {
-  const { user, loading } = useAuth();
-  if (loading) return <Splash />;
+  const { user, splash } = useGate();
+  if (splash) return splash;
   if (!user) return <Navigate to="/login" replace />;
   return <ChatProvider>{children}</ChatProvider>;
 }
 
 function GuestOnly({ children }) {
-  const { user, loading } = useAuth();
-  if (loading) return <Splash />;
+  const { user, splash } = useGate();
+  if (splash) return splash;
   return user ? <Navigate to="/" replace /> : children;
 }
 
