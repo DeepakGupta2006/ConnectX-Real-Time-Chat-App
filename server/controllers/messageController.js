@@ -19,3 +19,16 @@ exports.list = async (req, res, next) => {
     next(err);
   }
 };
+
+// GET /api/conversations/:id/media  - shared photos & files
+exports.media = async (req, res, next) => {
+  try {
+    const conversationId = Number(req.params.id);
+    if (!Number.isInteger(conversationId)) return res.status(400).json({ error: 'Bad id' });
+    if (!(await Conversation.isMember(conversationId, req.user.id)))
+      return res.status(403).json({ error: 'You are not part of this conversation' });
+    res.json({ media: await Message.mediaOf(conversationId) });
+  } catch (err) {
+    next(err);
+  }
+};

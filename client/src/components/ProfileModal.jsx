@@ -7,9 +7,55 @@ import { api } from '../services/api';
 
 const IMAGE_TYPES = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
 
+function PasswordSection() {
+  const [open, setOpen] = useState(false);
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [msg, setMsg] = useState({ ok: false, text: '' });
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setMsg({ ok: false, text: '' });
+    setBusy(true);
+    try {
+      await api.changePassword(cur, next);
+      setCur('');
+      setNext('');
+      setMsg({ ok: true, text: 'Password changed ✔' });
+    } catch (err) {
+      setMsg({ ok: false, text: err.message });
+    }
+    setBusy(false);
+  };
+
+  if (!open)
+    return (
+      <div className="form">
+        <button type="button" className="btn ghost" onClick={() => setOpen(true)}>🔒 Change password</button>
+      </div>
+    );
+  return (
+    <form onSubmit={submit} className="form">
+      <div className="section-title">Change password</div>
+      <label>
+        Current password
+        <input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" required />
+      </label>
+      <label>
+        New password (min 8 characters)
+        <input type="password" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} autoComplete="new-password" required />
+      </label>
+      {msg.text && <div className={msg.ok ? 'form-ok' : 'form-error'} role="alert">{msg.text}</div>}
+      <button className="btn" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
+    </form>
+  );
+}
+
 export default function ProfileModal({ onClose }) {
   const { user, updateProfile } = useAuth();
   const [username, setUsername] = useState(user.username);
+  const [about, setAbout] = useState(user.about || '');
   const [avatar, setAvatar] = useState(user.avatar_url);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,7 +80,7 @@ export default function ProfileModal({ onClose }) {
     setError('');
     setBusy(true);
     try {
-      await updateProfile({ username: username.trim(), avatar_url: avatar || null });
+      await updateProfile({ username: username.trim(), about: about.trim() || undefined, avatar_url: avatar || null });
       onClose();
     } catch (err) {
       setError(err.message);
@@ -58,12 +104,18 @@ export default function ProfileModal({ onClose }) {
           <input value={username} onChange={(e) => setUsername(e.target.value)} minLength={3} maxLength={30} required />
         </label>
         <label>
+          About
+          <input value={about} onChange={(e) => setAbout(e.target.value)} maxLength={140} placeholder="Hey there! I am using ConnectX" />
+          <small className="muted">{about.length}/140</small>
+        </label>
+        <label>
           Email
           <input value={user.email} disabled />
         </label>
         {error && <div className="form-error" role="alert">{error}</div>}
         <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
       </form>
+      <PasswordSection />
     </Modal>
   );
 }

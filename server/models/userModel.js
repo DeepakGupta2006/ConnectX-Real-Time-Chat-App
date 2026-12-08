@@ -1,7 +1,9 @@
 // Owner: Member 3 (Database Developer)
 const db = require('../config/db');
 
-const PUBLIC = 'id, username, email, avatar_url, last_seen, created_at';
+const PUBLIC = 'id, username, email, avatar_url, about, last_seen, created_at';
+// What other people may see (never the email).
+const CONTACT = 'id, username, avatar_url, about, last_seen, created_at';
 
 exports.create = async ({ username, email, passwordHash }) => {
   const { rows } = await db.query(
@@ -27,7 +29,7 @@ exports.findById = async (id) => {
 exports.search = async (q, excludeId, limit = 20) => {
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
   const { rows } = await db.query(
-    `SELECT id, username, avatar_url, last_seen
+    `SELECT id, username, avatar_url, about, last_seen
        FROM users
       WHERE username ILIKE $1 AND id <> $2
       ORDER BY username
@@ -37,14 +39,29 @@ exports.search = async (q, excludeId, limit = 20) => {
   return rows;
 };
 
-exports.updateProfile = async (id, { username, avatar_url }) => {
+exports.getContact = async (id) => {
+  const { rows } = await db.query(`SELECT ${CONTACT} FROM users WHERE id = $1`, [id]);
+  return rows[0] || null;
+};
+
+exports.findByIdWithHash = async (id) => {
+  const { rows } = await db.query('SELECT id, password_hash FROM users WHERE id = $1', [id]);
+  return rows[0] || null;
+};
+
+exports.setPassword = async (id, passwordHash) => {
+  await db.query('UPDATE users SET password_hash = $2 WHERE id = $1', [id, passwordHash]);
+};
+
+exports.updateProfile = async (id, { username, avatar_url, about }) => {
   const { rows } = await db.query(
     `UPDATE users
         SET username   = COALESCE($2, username),
-            avatar_url = CASE WHEN $3::boolean THEN $4 ELSE avatar_url END
+            avatar_url = CASE WHEN $3::boolean THEN $4 ELSE avatar_url END,
+            about      = COALESCE($5, about)
       WHERE id = $1
       RETURNING ${PUBLIC}`,
-    [id, username ?? null, avatar_url !== undefined, avatar_url ?? null]
+    [id, username ?? null, avatar_url !== undefined, avatar_url ?? null, about ?? null]
   );
   return rows[0];
 };
