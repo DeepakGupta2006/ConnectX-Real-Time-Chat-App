@@ -6,7 +6,7 @@ const db = require('../config/db');
 async function membersOf(conversationIds) {
   if (!conversationIds.length) return {};
   const { rows } = await db.query(
-    `SELECT cm.conversation_id, u.id, u.username, u.avatar_url, u.last_seen
+    `SELECT cm.conversation_id, u.id, u.username, u.avatar_url, u.about, u.last_seen
        FROM conversation_members cm
        JOIN users u ON u.id = cm.user_id
       WHERE cm.conversation_id = ANY($1::int[])
@@ -19,6 +19,7 @@ async function membersOf(conversationIds) {
       id: r.id,
       username: r.username,
       avatar_url: r.avatar_url,
+      about: r.about,
       last_seen: r.last_seen,
     });
   }

@@ -61,6 +61,20 @@ function shape(r) {
   };
 }
 
+// Shared attachments of a conversation (newest first) for the contact-info gallery.
+exports.mediaOf = async (conversationId, limit = 60) => {
+  const { rows } = await db.query(
+    `SELECT a.file_url, a.file_name, a.mime_type, a.size_bytes, m.id AS message_id, m.created_at
+       FROM attachments a
+       JOIN messages m ON m.id = a.message_id
+      WHERE m.conversation_id = $1 AND NOT m.deleted
+      ORDER BY m.id DESC
+      LIMIT $2`,
+    [conversationId, limit]
+  );
+  return rows;
+};
+
 exports.getById = async (id) => {
   const { rows } = await db.query(`${SELECT_MESSAGE} WHERE m.id = $1`, [id]);
   return rows[0] ? shape(rows[0]) : null;

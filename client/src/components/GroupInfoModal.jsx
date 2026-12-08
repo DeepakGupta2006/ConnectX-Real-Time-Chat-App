@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useChat } from '../hooks/useChat';
 import Modal from './Modal';
 import Avatar from './Avatar';
+import ContactInfoModal from './ContactInfoModal';
 import UserSearchList, { useUserSearch } from './UserSearchList';
 
 export default function GroupInfoModal({ conversation: conv, onClose }) {
@@ -13,6 +14,7 @@ export default function GroupInfoModal({ conversation: conv, onClose }) {
   const [selected, setSelected] = useState([]); // people about to be added
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [profileId, setProfileId] = useState(null);
   const { users, loading } = useUserSearch(query);
 
   const isAdmin = conv.created_by === user.id;
@@ -55,6 +57,9 @@ export default function GroupInfoModal({ conversation: conv, onClose }) {
     if (await run(() => removeGroupMember(conv.id, user.id))) onClose();
   };
 
+  if (profileId)
+    return <ContactInfoModal userId={profileId} conversationId={conv.id} onClose={() => setProfileId(null)} />;
+
   return (
     <Modal title={conv.name} onClose={onClose}>
       <div className="form">
@@ -62,14 +67,16 @@ export default function GroupInfoModal({ conversation: conv, onClose }) {
         <ul className="list member-list">
           {conv.members.map((m) => (
             <li key={m.id} className="member-row">
+              <button type="button" className="member-open" onClick={() => setProfileId(m.id)} title="View contact info">
               <Avatar name={m.username} url={m.avatar_url} size={38} online={isOnline(m.id)} />
               <span className="list-item-main">
                 <span className="list-item-title">
                   {m.username}
                   {m.id === user.id && <span className="muted"> (you)</span>}
                 </span>
-                <span className="list-item-sub">{isOnline(m.id) ? 'online' : 'offline'}</span>
+                <span className="list-item-sub">{isOnline(m.id) ? 'online' : m.about || 'offline'}</span>
               </span>
+              </button>
               {m.id === conv.created_by && <span className="tag">Admin</span>}
               {isAdmin && m.id !== user.id && (
                 <button className="btn small danger-text" disabled={busy} onClick={() => remove(m)}>

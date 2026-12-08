@@ -221,5 +221,27 @@ const offP = once(sa, 'presence:update', (d) => d.userId === idb && !d.online);
 sb2.disconnect();
 assert.ok((await offP).last_seen); ok('offline only after last tab closes, last_seen set');
 
+// ---- v3: contact info, About, shared media, change password
+const prof = await j(`/api/users/${idb}`, { token: ta });
+assert.equal(prof.status, 200); assert.equal(prof.data.user.username, 'bob' + sfx);
+assert.ok(!('email' in prof.data.user) && !('password_hash' in prof.data.user)); ok('public profile has no email / hash');
+assert.equal(prof.data.user.about, 'Hey there! I am using ConnectX'); ok('default About');
+assert.equal((await j('/api/users/999999', { token: ta })).status, 404); ok('unknown profile 404');
+assert.equal((await j(`/api/users/${idb}`)).status, 401); ok('profile needs login');
+assert.equal((await j('/api/users/me', { method: 'PUT', token: tb, body: { about: 'Busy coding' } })).data.user.about, 'Busy coding');
+assert.equal((await j(`/api/users/${idb}`, { token: ta })).data.user.about, 'Busy coding'); ok('About saved and visible to others');
+assert.equal((await j('/api/users/me', { method: 'PUT', token: tb, body: { about: 'x'.repeat(141) } })).status, 400); ok('About too long rejected');
+assert.equal((await j('/api/users/me', { method: 'PUT', token: tb, body: { about: '   ' } })).status, 400); ok('empty About rejected');
+const mem = (await j('/api/conversations', { token: ta })).data.conversations.find((c) => c.id === cid).members.find((m) => m.id === idb);
+assert.equal(mem.about, 'Busy coding'); ok('About included in conversation members');
+const med = await j(`/api/conversations/${cid}/media`, { token: ta });
+assert.equal(med.status, 200); assert.ok(med.data.media.length >= 1 && med.data.media[0].file_url.startsWith('/uploads/')); ok('shared media listed');
+assert.equal((await j(`/api/conversations/${cid}/media`, { token: tc })).status, 403); ok('media is members-only');
+assert.equal((await j('/api/users/me/password', { method: 'PUT', token: ta, body: { currentPassword: 'wrong', newPassword: 'newpassword1' } })).status, 400); ok('wrong current password rejected');
+assert.equal((await j('/api/users/me/password', { method: 'PUT', token: ta, body: { currentPassword: 'password123', newPassword: 'short' } })).status, 400); ok('short new password rejected');
+assert.equal((await j('/api/users/me/password', { method: 'PUT', token: ta, body: { currentPassword: 'password123', newPassword: 'newpassword1' } })).status, 200); ok('password changed');
+assert.equal((await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'password123' } })).status, 401);
+assert.equal((await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'newpassword1' } })).status, 200); ok('login works only with the new password');
+
 console.log('\nALL BACKEND CHECKS PASSED');
 process.exit(0);
