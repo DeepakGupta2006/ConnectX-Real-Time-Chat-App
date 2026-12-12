@@ -22,6 +22,8 @@ A full-stack messaging platform with private and group chats, live typing indica
 | **Messaging** | Instant 1-to-1 and group chat, timestamps, typing indicators, delivery status (✓ sent, ✓✓ delivered, blue ✓✓ read) |
 | **Online status** | Online/offline dots, "last seen", live member count in groups |
 | **Group management** | See the member list, add people, remove members (admin only), leave a group. If the admin leaves, the longest-standing member becomes admin |
+| **Voice & video calls** | Call a chat partner from the chat header or contact info (WebRTC: audio / video goes directly between the two browsers, Socket.IO only relays the connection setup). Ringing screen, accept / decline, mute, camera on / off, call timer |
+| **Block contacts** | Block / unblock from contact info. A blocked person cannot message or call you; blocking also ends a running call. Groups are not affected |
 | **Contact info** | Click a person's photo or name (chat header, group member, or a sender's name in a group) to see their big photo (click to enlarge), About, online / last seen, member-since date and the photos & files you share |
 | **About & password** | Set your own About line, and change your password from the profile window |
 | **Reply & reactions** | Reply to a specific message (quoted above your text, tap the quote to jump to the original) and react with 👍 ❤️ 😂 😮 😢 🙏 like WhatsApp |
@@ -104,7 +106,7 @@ With the server running (`npm run dev`), run the automated API and socket test i
 npm test --prefix server
 ```
 
-It runs 74 end-to-end checks (auth, chats, messages, file storage, replies, reactions, groups and member management, sockets).
+It runs 90 end-to-end checks (auth, chats, messages, file storage, replies, reactions, groups and member management, sockets).
 
 ### Environment variables
 
@@ -127,6 +129,8 @@ Never commit `.env` files.
 | POST | `/api/auth/login` | Log in → `{ token, user }` |
 | GET / PUT | `/api/users/me` | Get / update my profile (username, photo, About) |
 | PUT | `/api/users/me/password` | Change password |
+| GET | `/api/users/blocked` | Ids of the people I blocked |
+| POST / DELETE | `/api/users/:id/block` | Block / unblock a person |
 | GET | `/api/users/:id` | Public profile of a person (no email) |
 | GET | `/api/users?q=` | Search users by username |
 | GET | `/api/conversations` | My chats (last message, unread count, members) |
@@ -146,6 +150,9 @@ All endpoints except register/login need `Authorization: Bearer <token>`.
 | Direction | Event | Payload |
 |---|---|---|
 | client → server | `message:send` | `{ conversationId, body, attachment, replyToId? }` (with ack) |
+| client → server | `call:invite` / `call:accept` / `call:reject` / `call:end` | `{ toUserId, video? }` start, answer or finish a call |
+| client ↔ server ↔ client | `call:signal` | `{ toUserId, data }` WebRTC offer / answer / ICE relay |
+| server → client | `call:incoming` / `call:accepted` / `call:ended` / `call:handled` | ringing, answered, hung up, answered on another tab |
 | client → server | `message:react` | `{ id, emoji }` (`emoji: null` removes my reaction) |
 | client → server | `message:edit` / `message:delete` | `{ id, body }` / `{ id }` |
 | client → server | `typing` | `{ conversationId, isTyping }` |
@@ -205,3 +212,13 @@ Every merge into `main` redeploys the sites automatically.
 ## 📄 License
 
 This project was built for learning and as a team project. Add a license file if you plan to share it publicly.
+
+## 📞 About calls (important notes)
+- Calls use **WebRTC** with free Google STUN servers. They work on the same Wi-Fi and on most networks.
+- Some strict mobile / office networks block direct connections ("Connecting…" then "Connection lost"). For those, add a free **TURN** server (Metered Open Relay free plan, 20 GB / month). In Vercel → Settings → Environment Variables (type **Config**) add:
+  - `VITE_TURN_URL` = `turn:standard.relay.metered.ca:80,turn:standard.relay.metered.ca:443,turns:standard.relay.metered.ca:443?transport=tcp`
+  - `VITE_TURN_USER` = your TURN username
+  - `VITE_TURN_PASS` = your TURN credential
+  then redeploy.
+- Browsers only allow the microphone and camera on **https** pages (Vercel is https) or `localhost`.
+- You can only call people you already have a one-to-one chat with, and only when they are online.
