@@ -9,6 +9,7 @@ const User = require('../models/userModel');
 const { verify } = require('../utils/token');
 const presence = require('./presence');
 const registerMessageHandlers = require('./messageHandlers');
+const registerCallHandlers = require('./callHandlers');
 
 // Called by the REST API after a new chat/group is created so the members'
 // already-open sockets join the room and get the chat in their sidebar instantly.
@@ -85,9 +86,11 @@ function initSockets(io) {
     // so an event sent right after connecting is never lost or run before rooms exist.
     socket.ready = setup(socket).catch((err) => console.error('[socket connect]', err.message));
     registerMessageHandlers(io, socket);
+    registerCallHandlers(io, socket);
 
     socket.on('disconnect', async () => {
       if (!presence.remove(userId, socket.id)) return; // still online in another tab
+      registerCallHandlers.onOffline(io, userId);
       try {
         const lastSeen = await User.touchLastSeen(userId);
         io.emit('presence:update', { userId, online: false, last_seen: lastSeen });

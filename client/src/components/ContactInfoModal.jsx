@@ -7,13 +7,15 @@ import Avatar from './Avatar';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../hooks/useChat';
 import { api, fileUrl } from '../services/api';
+import { useCall } from '../context/CallContext';
 import { formatLastSeen, formatSize } from '../utils/format';
 
 const isImage = (f) => (f.mime_type || '').startsWith('image/');
 
 export default function ContactInfoModal({ userId, conversationId, onClose }) {
   const { user: me } = useAuth();
-  const { isOnline, lastSeenOf, startDirect, selectConversation } = useChat();
+  const { isOnline, lastSeenOf, startDirect, selectConversation, blockedIds, blockUser, unblockUser } = useChat();
+  const { startCall } = useCall();
   const [person, setPerson] = useState(null);
   const [media, setMedia] = useState([]);
   const [error, setError] = useState('');
@@ -49,6 +51,21 @@ export default function ContactInfoModal({ userId, conversationId, onClose }) {
     }
   };
 
+  const blocked = blockedIds.has(userId);
+  const toggleBlock = async () => {
+    try {
+      if (blocked) await unblockUser(userId);
+      else if (window.confirm(`Block ${person.username}? They won't be able to message or call you. You can unblock any time.`))
+        await blockUser(userId);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const call = (video) => {
+    onClose();
+    startCall({ id: person.id, username: person.username, avatar_url: person.avatar_url }, video);
+  };
+
   return (
     <Modal title="Contact info" onClose={onClose}>
       {error && <div className="form-error" role="alert">{error}</div>}
@@ -68,6 +85,13 @@ export default function ContactInfoModal({ userId, conversationId, onClose }) {
           <div className={`contact-status ${online ? 'on' : ''}`}>
             {online ? 'online' : formatLastSeen(lastSeenOf(userId, person.last_seen))}
           </div>
+
+          {!isMe && (
+            <div className="contact-actions">
+              <button className="btn" disabled={blocked} onClick={() => call(false)}>📞 Voice</button>
+              <button className="btn" disabled={blocked} onClick={() => call(true)}>🎥 Video</button>
+            </div>
+          )}
 
           <div className="contact-card">
             <div className="section-title">About</div>
@@ -104,6 +128,11 @@ export default function ContactInfoModal({ userId, conversationId, onClose }) {
             </div>
           )}
 
+          {!isMe && (
+            <button className="btn danger-text" onClick={toggleBlock}>
+              {blocked ? `Unblock ${person.username}` : `🚫 Block ${person.username}`}
+            </button>
+          )}
           {!isMe && !conversationId && (
             <button className="btn primary" onClick={message}>Send message</button>
           )}

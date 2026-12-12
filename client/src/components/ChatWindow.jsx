@@ -8,13 +8,15 @@ import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import GroupInfoModal from './GroupInfoModal';
 import ContactInfoModal from './ContactInfoModal';
+import { useCall } from '../context/CallContext';
 
 export default function ChatWindow() {
   const { user } = useAuth();
   const {
     activeId, activeConversation: conv, messages, hasMore, typing,
-    selectConversation, loadOlder, editMessage, deleteMessage, reactToMessage, isOnline, lastSeenOf,
+    selectConversation, loadOlder, editMessage, deleteMessage, reactToMessage, isOnline, lastSeenOf, blockedIds, unblockUser,
   } = useChat();
+  const { startCall } = useCall();
 
   const scrollRef = useRef(null);
   const stickToBottom = useRef(true);
@@ -94,6 +96,9 @@ export default function ChatWindow() {
     }
   };
 
+  const iBlocked = !conv.is_group && blockedIds.has(conv.other_user_id);
+  const peer = conv.members.find((m) => m.id === conv.other_user_id) || { id: conv.other_user_id, username: conv.name, avatar_url: conv.avatar_url };
+
   return (
     <main className="chat">
       <header className="chat-head">
@@ -110,6 +115,12 @@ export default function ChatWindow() {
             <small className="muted">{subtitle}</small>
           </div>
         </button>
+        {!conv.is_group && (
+          <div className="head-call">
+            <button className="icon-btn" disabled={iBlocked} onClick={() => startCall(peer, false)} title="Voice call" aria-label="Voice call">📞</button>
+            <button className="icon-btn" disabled={iBlocked} onClick={() => startCall(peer, true)} title="Video call" aria-label="Video call">🎥</button>
+          </div>
+        )}
         {conv.is_group && (
           <button className="btn small head-action" onClick={() => setShowInfo(true)} title="Members, add or remove people">
             👥 Members
@@ -147,7 +158,14 @@ export default function ChatWindow() {
         ))}
       </div>
 
-      <MessageInput conversationId={activeId} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} />
+      {iBlocked ? (
+        <div className="blocked-bar">
+          <span>You blocked this contact.</span>
+          <button className="btn small" onClick={() => unblockUser(conv.other_user_id).catch((e) => window.alert(e.message))}>Unblock</button>
+        </div>
+      ) : (
+        <MessageInput conversationId={activeId} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} />
+      )}
     </main>
   );
 }

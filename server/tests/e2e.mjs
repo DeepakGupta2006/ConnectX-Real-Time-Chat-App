@@ -243,5 +243,51 @@ assert.equal((await j('/api/users/me/password', { method: 'PUT', token: ta, body
 assert.equal((await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'password123' } })).status, 401);
 assert.equal((await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'newpassword1' } })).status, 200); ok('login works only with the new password');
 
+// ---- v4: block + calls (alice <-> bob have a DM; carol is a stranger to alice)
+const cA = await connect((await j('/api/auth/login', { method: 'POST', body: { email: `alice${sfx}@x.com`, password: 'newpassword1' } })).data.token);
+const cB = await connect(tb);
+const inviteB = once(cB, 'call:incoming');
+let r = await emit(cA, 'call:invite', { toUserId: idb, video: true });
+assert.equal(r.ok, true); const inc = await inviteB; assert.equal(inc.from.id, ida); assert.equal(inc.video, true); ok('call invite rings the other person');
+r = await emit(cA, 'call:invite', { toUserId: idb }); assert.equal(r.ok, false); ok('cannot start a second call');
+const cC = await connect(tc);
+r = await emit(cC, 'call:invite', { toUserId: idb }); assert.equal(r.ok, false); ok('stranger cannot ring (no chat together)');
+const accepted = once(cA, 'call:accepted');
+assert.equal((await emit(cB, 'call:accept', { toUserId: ida })).ok, true); await accepted; ok('accept reaches the caller');
+const sig = once(cB, 'call:signal');
+await emit(cA, 'call:signal', { toUserId: idb, data: { type: 'offer', sdp: 'x' } });
+assert.equal((await sig).data.type, 'offer'); ok('signalling is relayed');
+await emit(cC, 'call:signal', { toUserId: idb, data: { type: 'offer' } });
+const ended = once(cA, 'call:ended');
+await emit(cB, 'call:end', { toUserId: ida }); assert.equal((await ended).userId, idb); ok('hang up ends it for both');
+assert.equal((await emit(cA, 'call:invite', { toUserId: idb })).ok, true); await emit(cB, 'call:reject', { toUserId: ida }); ok('reject frees both lines');
+assert.equal((await j('/api/users/blocked', { token: tb })).data.ids.length, 0);
+assert.equal((await j(`/api/users/${ida}/block`, { method: 'POST', token: tb })).status, 200); ok('bob blocks alice');
+assert.deepEqual((await j('/api/users/blocked', { token: tb })).data.ids, [ida]); ok('blocked list');
+assert.equal((await j(`/api/users/${ida}`, { token: tb })).data.user.blocked_by_me, true);
+assert.equal((await j(`/api/users/${idb}`, { token: ta })).data.user.blocked_by_me, false); ok('profile shows blocked_by_me only for the blocker');
+let m1 = await emit(cA, 'message:send', { conversationId: cid, body: 'hello?' });
+assert.equal(m1.ok, false); assert.ok(!/block/i.test(m1.error)); ok('blocked person cannot send (and is not told why)');
+m1 = await emit(cB, 'message:send', { conversationId: cid, body: 'hi' });
+assert.equal(m1.ok, false); assert.ok(/unblock/i.test(m1.error)); ok('blocker is told to unblock first');
+assert.equal((await emit(cA, 'call:invite', { toUserId: idb })).ok, false); assert.equal((await emit(cB, 'call:invite', { toUserId: ida })).ok, false); ok('no calls either way while blocked');
+assert.equal((await j(`/api/users/${idb}/block`, { method: 'POST', token: tb })).status, 400); ok('cannot block yourself');
+assert.equal((await j(`/api/users/${ida}/block`, { method: 'DELETE', token: tb })).status, 200);
+assert.equal((await emit(cA, 'message:send', { conversationId: cid, body: 'back again' })).ok, true); ok('unblock restores chatting');
+// block hangs up a running call
+await emit(cA, 'call:invite', { toUserId: idb }); await emit(cB, 'call:accept', { toUserId: ida });
+const hung = once(cA, 'call:ended');
+await j(`/api/users/${ida}/block`, { method: 'POST', token: tb }); await hung; ok('blocking ends a running call');
+await j(`/api/users/${ida}/block`, { method: 'DELETE', token: tb });
+// a group chat is not affected by blocking
+const bg = await j('/api/conversations/group', { method: 'POST', token: ta, body: { name: 'Mix', memberIds: [idb] } });
+await j(`/api/users/${ida}/block`, { method: 'POST', token: tb });
+assert.equal((await emit(cA, 'message:send', { conversationId: bg.data.conversation.id, body: 'group msg' })).ok, true); ok('groups still work with a blocked member');
+await j(`/api/users/${ida}/block`, { method: 'DELETE', token: tb });
+// hang up if a person goes offline in a call
+await emit(cA, 'call:invite', { toUserId: idb }); await emit(cB, 'call:accept', { toUserId: ida });
+const drop = once(cB, 'call:ended'); sa.close(); sa2.close(); cA.close(); assert.equal((await drop).userId, ida); ok('call ends when a person disconnects');
+[cB, cC].forEach((s) => s.close());
+
 console.log('\nALL BACKEND CHECKS PASSED');
 process.exit(0);

@@ -1,7 +1,8 @@
 // Owner: Member 2 (Backend Developer)
 const bcrypt = require('bcryptjs');
 const User = require('../models/userModel');
-const Conversation = require('../models/conversationModel');
+const Block = require('../models/blockModel');
+const { hangup } = require('../sockets/callHandlers');
 
 exports.me = async (req, res, next) => {
   try {
@@ -60,7 +61,7 @@ exports.getOne = async (req, res, next) => {
     if (!Number.isInteger(id)) return res.status(400).json({ error: 'Bad id' });
     const user = await User.getContact(id);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    res.json({ user });
+    res.json({ user: { ...user, blocked_by_me: await Block.isBlockedBy(req.user.id, id) } });
   } catch (err) {
     next(err);
   }
@@ -79,6 +80,30 @@ exports.changePassword = async (req, res, next) => {
       return res.status(400).json({ error: 'Current password is incorrect' });
     await User.setPassword(req.user.id, await bcrypt.hash(newPassword, 10));
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/users/blocked  -> { ids: [..] }
+exports.blockedList = async (req, res, next) => {
+  try {
+    res.json({ ids: await Block.listIds(req.user.id) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/users/:id/block   |   DELETE /api/users/:id/block
+exports.setBlock = (block) => async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Bad id' });
+    if (id === req.user.id) return res.status(400).json({ error: 'You cannot block yourself' });
+    if (!(await User.getContact(id))) return res.status(404).json({ error: 'User not found' });
+    await (block ? Block.block(req.user.id, id) : Block.unblock(req.user.id, id));
+    if (block) hangup(req.app.get('io'), req.user.id, id); // end a running call
+    res.json({ ok: true, blocked: block });
   } catch (err) {
     next(err);
   }
