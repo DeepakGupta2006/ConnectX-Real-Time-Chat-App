@@ -47,6 +47,8 @@ export function ChatProvider({ children }) {
   const [hasMore, setHasMore] = useState({});
   const [typing, setTyping] = useState({});
   const [onlineIds, setOnlineIds] = useState(new Set());
+  const [socket, setSocket] = useState(null); // exposed so the call system can use the same connection
+  const [blockedIds, setBlockedIds] = useState(new Set()); // people I blocked
   const [lastSeen, setLastSeen] = useState({});
   const [notifPermission, setNotifPermission] = useState(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
@@ -97,6 +99,7 @@ export function ChatProvider({ children }) {
 
     const socket = createSocket(token);
     socketRef.current = socket;
+    setSocket(socket);
     let hasConnectedBefore = false;
 
     const showNotification = (msg) => {
@@ -117,6 +120,7 @@ export function ChatProvider({ children }) {
       // after a reconnect, catch up on anything we missed while disconnected
       if (hasConnectedBefore) {
         refreshConversations().catch(() => {});
+    api.blockedIds().then((r) => setBlockedIds(new Set(r.ids))).catch(() => {});
         if (activeRef.current) loadMessages(activeRef.current).catch(() => {});
       }
       hasConnectedBefore = true;
@@ -245,6 +249,7 @@ export function ChatProvider({ children }) {
     return () => {
       socket.disconnect();
       socketRef.current = null;
+      setSocket(null);
       Object.values(typingTimers.current).forEach(clearTimeout);
       typingTimers.current = {};
       loadedRef.current = new Set();
@@ -254,6 +259,7 @@ export function ChatProvider({ children }) {
       setHasMore({});
       setTyping({});
       setOnlineIds(new Set());
+      setBlockedIds(new Set());
       setActiveId(null);
     };
   }, [token, userId, refreshConversations, loadMessages, updateConversation, dropConversation]);
@@ -382,6 +388,19 @@ export function ChatProvider({ children }) {
     setNotifPermission(await Notification.requestPermission());
   }, []);
 
+  const blockUser = useCallback(async (id) => {
+    await api.blockUser(id);
+    setBlockedIds((s) => new Set(s).add(id));
+  }, []);
+  const unblockUser = useCallback(async (id) => {
+    await api.unblockUser(id);
+    setBlockedIds((s) => {
+      const n = new Set(s);
+      n.delete(id);
+      return n;
+    });
+  }, []);
+
   const isOnline = useCallback((id) => onlineIds.has(id), [onlineIds]);
   const lastSeenOf = useCallback((id, fallback) => lastSeen[id] || fallback, [lastSeen]);
 
@@ -411,6 +430,10 @@ export function ChatProvider({ children }) {
     enableNotifications,
     isOnline,
     lastSeenOf,
+    blockedIds,
+    blockUser,
+    unblockUser,
+    socket,
   };
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { ChatProvider } from './context/ChatContext'; // Member 4
+import { CallProvider } from './context/CallContext'; // Member 4 (voice & video calls)
+import CallOverlay from './components/CallOverlay';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Chat from './pages/Chat';
@@ -44,7 +46,14 @@ function Protected({ children }) {
   const { user, splash } = useGate();
   if (splash) return splash;
   if (!user) return <Navigate to="/login" replace />;
-  return <ChatProvider>{children}</ChatProvider>;
+  return (
+    <ChatProvider>
+      <CallProvider>
+        {children}
+        <CallOverlay />
+      </CallProvider>
+    </ChatProvider>
+  );
 }
 
 function GuestOnly({ children }) {

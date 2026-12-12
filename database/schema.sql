@@ -85,3 +85,15 @@ CREATE TABLE IF NOT EXISTS message_reactions (
   created_at TIMESTAMPTZ DEFAULT now(),
   PRIMARY KEY (message_id, user_id)
 );
+
+-- "About" line shown on a person's contact info (like WhatsApp's About).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS about VARCHAR(140) NOT NULL DEFAULT 'Hey there! I am using ConnectX';
+
+-- Blocked contacts: blocker_id does not want to chat / be called by blocked_id.
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  PRIMARY KEY (blocker_id, blocked_id),
+  CHECK (blocker_id <> blocked_id)
+);

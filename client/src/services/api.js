@@ -39,6 +39,13 @@ export const api = {
     request('/api/auth/register', { method: 'POST', body: { username, email, password } }),
   login: (email, password) => request('/api/auth/login', { method: 'POST', body: { email, password } }),
   me: () => request('/api/users/me'),
+  blockedIds: () => request('/api/users/blocked'),
+  blockUser: (id) => request(`/api/users/${id}/block`, { method: 'POST' }),
+  unblockUser: (id) => request(`/api/users/${id}/block`, { method: 'DELETE' }),
+  getUser: (id) => request(`/api/users/${id}`),
+  conversationMedia: (id) => request(`/api/conversations/${id}/media`),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/users/me/password', { method: 'PUT', body: { currentPassword, newPassword } }),
   updateProfile: (patch) => request('/api/users/me', { method: 'PUT', body: patch }),
   searchUsers: (q) => request(`/api/users?q=${encodeURIComponent(q)}`),
 

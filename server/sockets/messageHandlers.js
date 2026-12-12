@@ -2,6 +2,7 @@
 // Everything a connected user can do: send/edit/delete messages, typing, mark read.
 const Conversation = require('../models/conversationModel');
 const Message = require('../models/messageModel');
+const Block = require('../models/blockModel');
 const presence = require('./presence');
 
 const MAX_BODY = 5000;
@@ -47,6 +48,16 @@ module.exports = function registerMessageHandlers(io, socket) {
     handle(async ({ conversationId, body, attachment, replyToId }, reply) => {
       conversationId = Number(conversationId);
       if (!inRoom(conversationId)) return reply({ ok: false, error: 'Not a member of this chat' });
+
+      // one-to-one chat with a blocked contact (either direction): nothing is sent
+      const peer = await Block.directPeer(conversationId, userId);
+      if (peer && (await Block.either(userId, peer))) {
+        const iBlocked = await Block.isBlockedBy(userId, peer);
+        return reply({
+          ok: false,
+          error: iBlocked ? 'You blocked this contact. Unblock to send messages.' : 'Message could not be sent',
+        });
+      }
 
       const text = typeof body === 'string' ? body.trim().slice(0, MAX_BODY) : '';
       let file = null;
