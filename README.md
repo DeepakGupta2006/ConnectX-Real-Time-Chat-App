@@ -22,6 +22,8 @@ A full-stack messaging platform with private and group chats, live typing indica
 | **Messaging** | Instant 1-to-1 and group chat, timestamps, typing indicators, delivery status (✓ sent, ✓✓ delivered, blue ✓✓ read) |
 | **Online status** | Online/offline dots, "last seen", live member count in groups |
 | **Group management** | See the member list, add people, remove members (admin only), leave a group. If the admin leaves, the longest-standing member becomes admin |
+| **Contact info** | Click a person's photo or name (chat header, group member, or a sender's name in a group) to see their big photo (click to enlarge), About, online / last seen, member-since date and the photos & files you share |
+| **About & password** | Set your own About line, and change your password from the profile window |
 | **Reply & reactions** | Reply to a specific message (quoted above your text, tap the quote to jump to the original) and react with 👍 ❤️ 😂 😮 😢 🙏 like WhatsApp |
 | **Files** | Send images (shown inline) and documents (download card), 10 MB limit, safe-type allowlist. Files are stored in the database, so profile photos and pictures are never lost when the host restarts |
 | **Extras** | User search, create groups, edit & delete messages, emoji picker, dark/light mode, unread counters, desktop notifications, fully responsive |
@@ -102,7 +104,7 @@ With the server running (`npm run dev`), run the automated API and socket test i
 npm test --prefix server
 ```
 
-It runs 56 end-to-end checks (auth, chats, messages, file storage, replies, reactions, groups and member management, sockets).
+It runs 74 end-to-end checks (auth, chats, messages, file storage, replies, reactions, groups and member management, sockets).
 
 ### Environment variables
 
@@ -123,13 +125,16 @@ Never commit `.env` files.
 |---|---|---|
 | POST | `/api/auth/register` | Create account → `{ token, user }` |
 | POST | `/api/auth/login` | Log in → `{ token, user }` |
-| GET / PUT | `/api/users/me` | Get / update my profile |
+| GET / PUT | `/api/users/me` | Get / update my profile (username, photo, About) |
+| PUT | `/api/users/me/password` | Change password |
+| GET | `/api/users/:id` | Public profile of a person (no email) |
 | GET | `/api/users?q=` | Search users by username |
 | GET | `/api/conversations` | My chats (last message, unread count, members) |
 | POST | `/api/conversations/direct` | Open or create a 1-to-1 chat `{ userId }` |
 | POST | `/api/conversations/group` | Create a group `{ name, memberIds }` |
 | POST | `/api/conversations/:id/members` | Add members to a group `{ userIds }` |
 | DELETE | `/api/conversations/:id/members/:userId` | Remove a member (admin) or leave the group (yourself) |
+| GET | `/api/conversations/:id/media` | Photos & files shared in a chat |
 | GET | `/api/conversations/:id/messages?before=&limit=` | Message history (cursor pagination) |
 | POST | `/api/upload` | Upload a file (multipart `file`), stored in the database |
 | GET | `/uploads/:name` | Download / show an uploaded file (public link with a random name) |

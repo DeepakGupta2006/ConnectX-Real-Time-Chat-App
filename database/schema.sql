@@ -85,3 +85,6 @@ CREATE TABLE IF NOT EXISTS message_reactions (
   created_at TIMESTAMPTZ DEFAULT now(),
   PRIMARY KEY (message_id, user_id)
 );
+
+-- "About" line shown on a person's contact info (like WhatsApp's About).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS about VARCHAR(140) NOT NULL DEFAULT 'Hey there! I am using ConnectX';

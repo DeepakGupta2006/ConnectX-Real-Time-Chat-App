@@ -39,7 +39,7 @@ function Attachment({ file }) {
   );
 }
 
-export default function MessageBubble({ msg, mine, myId, showSender, onEdit, onDelete, onReply, onReact, onJump }) {
+export default function MessageBubble({ msg, mine, myId, showSender, onEdit, onDelete, onReply, onReact, onJump, onOpenProfile }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -104,7 +104,7 @@ export default function MessageBubble({ msg, mine, myId, showSender, onEdit, onD
   return (
     <div className={`msg-row ${mine ? 'mine' : 'theirs'}`} id={`msg-${msg.id}`} ref={rowRef}>
       <div className={`bubble ${msg.deleted ? 'deleted' : ''}`}>
-        {showSender && !mine && <div className="sender">{msg.sender_name}</div>}
+        {showSender && !mine && <button type="button" className="sender sender-link" onClick={() => onOpenProfile?.(msg.sender_id)}>{msg.sender_name}</button>}
 
         {msg.deleted ? (
           <em>🚫 This message was deleted</em>

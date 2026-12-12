@@ -7,6 +7,7 @@ import Avatar from './Avatar';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import GroupInfoModal from './GroupInfoModal';
+import ContactInfoModal from './ContactInfoModal';
 
 export default function ChatWindow() {
   const { user } = useAuth();
@@ -20,6 +21,7 @@ export default function ChatWindow() {
   const heightBeforeOlder = useRef(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
+  const [contactId, setContactId] = useState(null); // whose contact info is open
   const [replyTo, setReplyTo] = useState(null); // the message being answered (shown above the composer)
 
   useEffect(() => setReplyTo(null), [activeId]); // a different chat was opened
@@ -96,17 +98,25 @@ export default function ChatWindow() {
     <main className="chat">
       <header className="chat-head">
         <button className="icon-btn back" onClick={() => selectConversation(null)} aria-label="Back to chats">←</button>
-        <Avatar name={conv.name} url={conv.avatar_url} size={42} online={conv.is_group ? undefined : isOnline(conv.other_user_id)} />
-        <div className="chat-head-text">
-          <strong>{conv.name}</strong>
-          <small className="muted">{subtitle}</small>
-        </div>
+        <button
+          type="button"
+          className="chat-head-click"
+          onClick={() => (conv.is_group ? setShowInfo(true) : setContactId(conv.other_user_id))}
+          title={conv.is_group ? 'Group info' : 'View contact info'}
+        >
+          <Avatar name={conv.name} url={conv.avatar_url} size={42} online={conv.is_group ? undefined : isOnline(conv.other_user_id)} />
+          <div className="chat-head-text">
+            <strong>{conv.name}</strong>
+            <small className="muted">{subtitle}</small>
+          </div>
+        </button>
         {conv.is_group && (
           <button className="btn small head-action" onClick={() => setShowInfo(true)} title="Members, add or remove people">
             👥 Members
           </button>
         )}
       </header>
+      {contactId && <ContactInfoModal userId={contactId} conversationId={conv.id} onClose={() => setContactId(null)} />}
       {showInfo && conv.is_group && <GroupInfoModal conversation={conv} onClose={() => setShowInfo(false)} />}
 
       <div className="messages" ref={scrollRef} onScroll={onScroll}>
@@ -131,6 +141,7 @@ export default function ChatWindow() {
               onReply={setReplyTo}
               onReact={reactToMessage}
               onJump={jumpTo}
+              onOpenProfile={setContactId}
             />
           </Fragment>
         ))}
